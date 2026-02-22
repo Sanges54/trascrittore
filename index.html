@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trascrittore Audio</title>
+  <meta name="description" content="Trascrivi file audio in testo con Whisper AI. Supporta MP3, M4A, WAV e altri formati comuni." />
+
+  <!-- Google Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ===========================
+       CSS RESET & BASE
+    =========================== */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-start:  #0d0d1a;
+      --bg-end:    #111128;
+      --glass-bg:  rgba(255,255,255,0.05);
+      --glass-border: rgba(255,255,255,0.12);
+      --accent:    #7c6bf8;
+      --accent2:   #a78bfa;
+      --accent-glow: rgba(124,107,248,0.35);
+      --text:      #e8e8f0;
+      --muted:     #8888aa;
+      --danger:    #f87171;
+      --success:   #4ade80;
+      --warning:   #fbbf24;
+      --radius:    18px;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      min-height: 100vh;
+      background: radial-gradient(ellipse at top left,  #1a1040 0%, #0d0d1a 45%),
+                  radial-gradient(ellipse at bottom right, #0f1a3a 0%, #090914 60%);
+      background-blend-mode: screen;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+
+    /* ===========================
+       MAIN CARD
+    =========================== */
+    .card {
+      width: 100%;
+      max-width: 700px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      box-shadow: 0 8px 60px rgba(0,0,0,0.55),
+                  0 0 0 1px rgba(255,255,255,0.04) inset;
+      padding: 40px 36px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    /* ===========================
+       HEADER
+    =========================== */
+    .header { text-align: center; }
+    .header .icon {
+      font-size: 2.4rem;
+      margin-bottom: 10px;
+      display: block;
+      filter: drop-shadow(0 0 12px var(--accent-glow));
+    }
+    .header h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      background: linear-gradient(135deg, #c4b5fd 0%, #818cf8 60%, #60a5fa 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -0.3px;
+    }
+    .header p {
+      margin-top: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    /* ===========================
+       SECTION LABEL
+    =========================== */
+    .section-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    /* ===========================
+       FILE UPLOAD ZONE
+    =========================== */
+    .upload-zone {
+      border: 2px dashed var(--glass-border);
+      border-radius: 12px;
+      padding: 28px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.25s, background 0.25s, box-shadow 0.25s;
+      position: relative;
+    }
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(124,107,248,0.08);
+      box-shadow: 0 0 0 4px var(--accent-glow);
+    }
+    .upload-zone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .upload-zone .upload-icon { font-size: 2rem; margin-bottom: 8px; display: block; }
+    .upload-zone .upload-text { font-size: 0.9rem; color: var(--muted); }
+    .upload-zone .upload-text span { color: var(--accent2); font-weight: 500; }
+
+    /* File info bar */
+    .file-info {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+    .file-info.visible { display: flex; }
+    .file-info .file-name {
+      flex: 1;
+      font-size: 0.88rem;
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .file-info .file-size { font-size: 0.75rem; color: var(--muted); flex-shrink: 0; }
+
+    /* Audio player */
+    .audio-player-wrap { margin-top: 4px; }
+    audio {
+      width: 100%;
+      border-radius: 8px;
+      outline: none;
+      height: 36px;
+      filter: invert(0.88) hue-rotate(200deg) saturate(1.4);
+      opacity: 0.9;
+    }
+
+    /* ===========================
+       TOKEN INPUT (HF)
+    =========================== */
+    .token-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .token-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--muted);
+    }
+    .token-label a {
+      color: var(--accent2);
+      text-decoration: none;
+      font-size: 0.7rem;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .token-label a:hover { text-decoration: underline; }
+    .token-input-wrap { position: relative; }
+    .token-input-wrap input[type="password"],
+    .token-input-wrap input[type="text"] {
+      width: 100%;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.88rem;
+      padding: 11px 44px 11px 14px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .token-input-wrap input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+    .token-input-wrap input::placeholder { color: var(--muted); }
+    .toggle-token {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      cursor: pointer;
+      font-size: 1rem;
+      color: var(--muted);
+      padding: 2px;
+      line-height: 1;
+    }
+    .token-hint {
+      font-size: 0.73rem;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .token-hint strong { color: var(--warning); }
+
+    /* ===========================
+       LANGUAGE SELECT & CONTROLS
+    =========================== */
+    .controls-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    .select-wrap { flex: 1; min-width: 180px; }
+    select {
+      width: 100%;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--glass-border);
+      border-radius: 10px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.9rem;
+      padding: 11px 14px;
+      outline: none;
+      cursor: pointer;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%238888aa' stroke-width='1.8' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      padding-right: 34px;
+    }
+    select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    select option { background: #1a1a2e; color: var(--text); }
+
+    /* ===========================
+       BUTTONS
+    =========================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 20px;
+      cursor: pointer;
+      transition: transform 0.15s, box-shadow 0.2s, background 0.2s, opacity 0.2s;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent) 0%, #9b6eff 100%);
+      color: #fff;
+      box-shadow: 0 4px 20px var(--accent-glow);
+    }
+    .btn-primary:hover:not(:disabled) { box-shadow: 0 6px 28px rgba(124,107,248,0.55); }
+
+    .btn-danger {
+      background: rgba(248,113,113,0.15);
+      color: var(--danger);
+      border: 1px solid rgba(248,113,113,0.35);
+    }
+    .btn-danger:hover:not(:disabled) { background: rgba(248,113,113,0.25); }
+
+    .btn-ghost {
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+      border: 1px solid var(--glass-border);
+    }
+    .btn-ghost:hover:not(:disabled) { background: rgba(255,255,255,0.1); }
+
+    .btn-success {
+      background: rgba(74,222,128,0.15);
+      color: var(--success);
+      border: 1px solid rgba(74,222,128,0.35);
+    }
+
+    /* ===========================
+       PROGRESS BAR
+    =========================== */
+    .progress-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .progress-wrap.visible { display: flex; }
+    .progress-track {
+      width: 100%;
+      height: 6px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, var(--accent), #9b6eff);
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+    .progress-bar.indeterminate {
+      width: 40%;
+      animation: slide 1.4s ease-in-out infinite;
+    }
+    @keyframes slide {
+      0%   { transform: translateX(-100%); }
+      100% { transform: translateX(350%); }
+    }
+    .progress-label {
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .spinner {
+      width: 14px; height: 14px;
+      border: 2px solid rgba(124,107,248,0.3);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ===========================
+       STATUS BAR
+    =========================== */
+    .status-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      min-height: 22px;
+    }
+    .status-indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+    .status-indicator.processing { background: var(--accent); animation: pulse 1.2s infinite; }
+    .status-indicator.error     { background: var(--danger); }
+    .status-indicator.idle      { background: var(--muted); }
+    .status-indicator.success   { background: var(--success); }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.5; transform: scale(1.4); }
+    }
+    .status-text { color: var(--text); }
+
+    /* ===========================
+       TEXTAREA
+    =========================== */
+    .textarea-wrap { position: relative; }
+    textarea {
+      width: 100%;
+      min-height: 200px;
+      resize: vertical;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.95rem;
+      line-height: 1.7;
+      padding: 16px 18px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    textarea::placeholder { color: var(--muted); }
+
+    /* Word count badge */
+    .word-count {
+      position: absolute;
+      bottom: 10px;
+      right: 14px;
+      font-size: 0.72rem;
+      color: var(--muted);
+      pointer-events: none;
+    }
+
+    /* ===========================
+       ACTION ROW (COPY / CLEAR)
+    =========================== */
+    .action-row {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+
+    /* Copy confirmation tooltip */
+    .copy-confirm {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      color: var(--success);
+      animation: fadeIn 0.2s ease forwards;
+    }
+    .copy-confirm.visible { display: flex; }
+    @keyframes fadeIn { from { opacity:0; transform: translateY(4px); } to { opacity:1; transform:translateY(0); } }
+
+    /* ===========================
+       NOTICE BOX
+    =========================== */
+    .notice {
+      display: flex;
+      gap: 10px;
+      background: rgba(124,107,248,0.08);
+      border: 1px solid rgba(124,107,248,0.25);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .notice .notice-icon { font-size: 1rem; flex-shrink: 0; margin-top: 1px; }
+
+    /* ===========================
+       SIZE WARNING
+    =========================== */
+    .size-warning {
+      display: none;
+      gap: 10px;
+      background: rgba(251,191,36,0.08);
+      border: 1px solid rgba(251,191,36,0.25);
+      border-radius: 10px;
+      padding: 12px 16px;
+      font-size: 0.8rem;
+      color: var(--warning);
+      line-height: 1.5;
+    }
+    .size-warning.visible { display: flex; }
+    .size-warning .notice-icon { font-size: 1rem; flex-shrink: 0; margin-top: 1px; }
+
+    /* ===========================
+       RESPONSIVE
+    =========================== */
+    @media (max-width: 480px) {
+      .card { padding: 28px 20px 24px; gap: 22px; }
+      .header h1 { font-size: 1.4rem; }
+      .controls-row { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+
+<main class="card" role="main">
+
+  <!-- ── HEADER ───────────────────────────────────── -->
+  <div class="header">
+    <span class="icon" aria-hidden="true">🎙️</span>
+    <h1>Trascrittore Audio</h1>
+    <p>Carica un file audio, scegli la lingua e trascrivi con Whisper AI</p>
+  </div>
+
+  <!-- ── 1. CARICA FILE ────────────────────────────── -->
+  <section aria-label="Caricamento file">
+    <p class="section-label">1 · Carica il file audio</p>
+
+    <!-- Drop zone -->
+    <div class="upload-zone" id="uploadZone" role="button" tabindex="0"
+         aria-label="Clicca o trascina un file audio qui">
+      <input type="file" id="fileInput" accept=".mp3,.m4a,.wav,.ogg,.aac,.flac,.webm,.mp4,.mpeg"
+             aria-label="Seleziona file audio" />
+      <span class="upload-icon" aria-hidden="true">📂</span>
+      <p class="upload-text">
+        Clicca o <span>trascina qui</span> il tuo file audio<br />
+        <small>MP3 · M4A · WAV · AAC · FLAC · OGG (max 25 MB senza token)</small>
+      </p>
+    </div>
+
+    <!-- Warning dimensione grande -->
+    <div class="size-warning" id="sizeWarning" role="alert">
+      <span class="notice-icon" aria-hidden="true">⚠️</span>
+      <span>File grande rilevato. Senza un token HF gratuito il limite è <strong>25 MB</strong>. Inserisci il token qui sotto per aumentare le probabilità di successo.</span>
+    </div>
+
+    <!-- File info bar (hidden until file loaded) -->
+    <div class="file-info" id="fileInfo" role="status" aria-live="polite" style="margin-top:10px;">
+      <span aria-hidden="true">🎵</span>
+      <span class="file-name" id="fileName">—</span>
+      <span class="file-size" id="fileSize"></span>
+    </div>
+
+    <!-- Audio player (hidden until file loaded) -->
+    <div class="audio-player-wrap" id="audioWrap" style="display:none; margin-top:12px;">
+      <audio id="audioPlayer" controls aria-label="Player audio"></audio>
+    </div>
+  </section>
+
+  <!-- ── 1b. TOKEN HF (opzionale) ──────────────────── -->
+  <section aria-label="Token Hugging Face">
+    <div class="token-row">
+      <div class="token-label">
+        Token Hugging Face <em style="text-transform:none;letter-spacing:0;font-style:normal;font-weight:400;">(opzionale, consigliato)</em>
+        <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">Ottieni token gratuito →</a>
+      </div>
+      <div class="token-input-wrap">
+        <input type="password" id="hfToken"
+               placeholder="hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+               autocomplete="off"
+               aria-label="Token Hugging Face" />
+        <button class="toggle-token" id="toggleToken" aria-label="Mostra/nascondi token" title="Mostra/nascondi">👁</button>
+      </div>
+      <p class="token-hint">
+        Senza token funziona comunque, ma con limiti di frequenza più bassi.
+        Il token <strong>rimane nel browser</strong>, non viene mai inviato ad altri server.
+      </p>
+    </div>
+  </section>
+
+  <!-- ── 2. LINGUA + AVVIA ─────────────────────────── -->
+  <section aria-label="Impostazioni trascrizione">
+    <p class="section-label">2 · Lingua & Trascrizione</p>
+    <div class="controls-row">
+      <div class="select-wrap">
+        <select id="langSelect" aria-label="Seleziona lingua audio">
+          <option value="it">🇮🇹  Italiano</option>
+          <option value="en">🇺🇸  English</option>
+          <option value="fr">🇫🇷  Français</option>
+          <option value="de">🇩🇪  Deutsch</option>
+          <option value="es">🇪🇸  Español</option>
+          <option value="pt">🇵🇹  Português</option>
+          <option value="nl">🇳🇱  Nederlands</option>
+          <option value="zh">🇨🇳  中文</option>
+          <option value="ja">🇯🇵  日本語</option>
+          <option value="ko">🇰🇷  한국어</option>
+          <option value="ar">🇸🇦  العربية</option>
+          <option value="ru">🇷🇺  Русский</option>
+          <option value="auto">🌐  Auto-rileva</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" id="startBtn" disabled aria-label="Avvia trascrizione">
+        <span aria-hidden="true">▶</span> Inizia Trascrizione
+      </button>
+      <button class="btn btn-danger" id="cancelBtn" disabled aria-label="Annulla trascrizione">
+        <span aria-hidden="true">✕</span> Annulla
+      </button>
+    </div>
+
+    <!-- Progress bar -->
+    <div class="progress-wrap" id="progressWrap" style="margin-top:14px;">
+      <div class="progress-track">
+        <div class="progress-bar indeterminate" id="progressBar"></div>
+      </div>
+      <div class="progress-label">
+        <div class="spinner"></div>
+        <span id="progressLabel">Invio file a Whisper AI…</span>
+      </div>
+    </div>
+
+    <!-- Status bar -->
+    <div class="status-bar" style="margin-top:12px;" aria-live="polite" aria-atomic="true">
+      <span class="status-indicator idle" id="statusDot" aria-hidden="true"></span>
+      <span class="status-text" id="statusText">In attesa di un file audio…</span>
+    </div>
+  </section>
+
+  <!-- ── 3. TRASCRIZIONE ───────────────────────────── -->
+  <section aria-label="Testo trascritto">
+    <p class="section-label">3 · Testo trascritto</p>
+    <div class="textarea-wrap">
+      <textarea id="transcript"
+                placeholder="La trascrizione apparirà qui. Puoi modificare il testo manualmente."
+                aria-label="Testo trascritto, modificabile"
+                spellcheck="true"></textarea>
+      <span class="word-count" id="wordCount" aria-live="polite">0 parole</span>
+    </div>
+
+    <!-- Copy / Clear row -->
+    <div class="action-row" style="margin-top:10px;">
+      <span class="copy-confirm" id="copyConfirm" role="status">✅ Copiato!</span>
+      <button class="btn btn-ghost"    id="clearBtn"  aria-label="Cancella testo">🗑 Cancella</button>
+      <button class="btn btn-primary"  id="copyBtn"   aria-label="Copia testo negli appunti">📋 Copia</button>
+    </div>
+  </section>
+
+  <!-- ── NOTICE ────────────────────────────────────── -->
+  <div class="notice" role="note">
+    <span class="notice-icon" aria-hidden="true">ℹ️</span>
+    <span>
+      Questa app usa <strong>Whisper AI</strong> tramite Hugging Face — funziona su <strong>tutti i browser</strong> e dispositivi.
+      Il file audio viene inviato all'API HF per la trascrizione.
+      <strong>Nessun dato viene salvato</strong> sui server dopo l'elaborazione.
+    </span>
+  </div>
+
+</main>
+
+<script>
+  /* ============================================================
+     TRASCRITTORE AUDIO — Whisper via Hugging Face Inference API
+     Modello: openai/whisper-large-v3
+     Funziona su tutti i browser, desktop e mobile.
+  ============================================================ */
+
+  // ── Elementi DOM ──────────────────────────────────────────────
+  const uploadZone   = document.getElementById('uploadZone');
+  const fileInput    = document.getElementById('fileInput');
+  const fileInfo     = document.getElementById('fileInfo');
+  const fileNameEl   = document.getElementById('fileName');
+  const fileSizeEl   = document.getElementById('fileSize');
+  const audioWrap    = document.getElementById('audioWrap');
+  const audioPlayer  = document.getElementById('audioPlayer');
+  const sizeWarning  = document.getElementById('sizeWarning');
+  const hfToken      = document.getElementById('hfToken');
+  const toggleToken  = document.getElementById('toggleToken');
+  const langSelect   = document.getElementById('langSelect');
+  const startBtn     = document.getElementById('startBtn');
+  const cancelBtn    = document.getElementById('cancelBtn');
+  const progressWrap = document.getElementById('progressWrap');
+  const progressBar  = document.getElementById('progressBar');
+  const progressLabel= document.getElementById('progressLabel');
+  const statusDot    = document.getElementById('statusDot');
+  const statusText   = document.getElementById('statusText');
+  const transcript   = document.getElementById('transcript');
+  const wordCount    = document.getElementById('wordCount');
+  const copyBtn      = document.getElementById('copyBtn');
+  const clearBtn     = document.getElementById('clearBtn');
+  const copyConfirm  = document.getElementById('copyConfirm');
+
+  // ── Stato applicazione ────────────────────────────────────────
+  let currentFile    = null;
+  let abortController = null;
+
+  // ── Costanti ──────────────────────────────────────────────────
+  // Usa whisper-large-v3 (migliore qualità) con fallback a whisper-base (più veloce)
+  const HF_MODEL_PRIMARY  = 'openai/whisper-large-v3';
+  const HF_MODEL_FALLBACK = 'openai/whisper-base';
+  const HF_API_BASE = 'https://api-inference.huggingface.co/models/';
+  const SIZE_WARN_BYTES = 20 * 1024 * 1024; // 20 MB
+
+  // ── Toggle visibilità token ───────────────────────────────────
+  toggleToken.addEventListener('click', () => {
+    const inp = hfToken;
+    if (inp.type === 'password') {
+      inp.type = 'text';
+      toggleToken.textContent = '🙈';
+    } else {
+      inp.type = 'password';
+      toggleToken.textContent = '👁';
+    }
+  });
+
+  // ── Utility: formatta dimensione file ────────────────────────
+  function formatSize(bytes) {
+    if (bytes < 1024)        return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  // ── Utility: aggiorna stato UI ────────────────────────────────
+  function setStatus(type, message) {
+    statusDot.className = 'status-indicator ' + type;
+    statusText.textContent = message;
+  }
+
+  // ── Utility: conta parole ─────────────────────────────────────
+  function updateWordCount() {
+    const words = transcript.value.trim().split(/\s+/).filter(Boolean).length;
+    wordCount.textContent = words + (words === 1 ? ' parola' : ' parole');
+  }
+
+  // ── Utility: imposta UI durante elaborazione ──────────────────
+  function setProcessingUI(isProcessing) {
+    startBtn.disabled  = isProcessing;
+    cancelBtn.disabled = !isProcessing;
+    progressWrap.classList.toggle('visible', isProcessing);
+    if (!isProcessing) {
+      progressBar.style.width = '0%';
+      progressBar.classList.add('indeterminate');
+    }
+  }
+
+  // ── FILE INPUT ────────────────────────────────────────────────
+
+  // Click sul drop zone → apri selezione file
+  uploadZone.addEventListener('click', (e) => {
+    // evita doppio click se click sull'input stesso
+    if (e.target !== fileInput) fileInput.click();
+  });
+  uploadZone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+
+  // Drag & Drop styling
+  uploadZone.addEventListener('dragover',  e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+  uploadZone.addEventListener('dragleave', ()  => uploadZone.classList.remove('drag-over'));
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) handleFile(fileInput.files[0]);
+  });
+
+  function handleFile(file) {
+    currentFile = file;
+
+    // Mostra info file
+    fileNameEl.textContent = file.name;
+    fileSizeEl.textContent = formatSize(file.size);
+    fileInfo.classList.add('visible');
+
+    // Warning dimensione
+    sizeWarning.classList.toggle('visible', file.size > SIZE_WARN_BYTES);
+
+    // Carica in audio player
+    const url = URL.createObjectURL(file);
+    audioPlayer.src = url;
+    audioWrap.style.display = 'block';
+
+    // Abilita pulsante avvio
+    startBtn.disabled = false;
+    setStatus('idle', 'File caricato. Premi "Inizia Trascrizione" per cominciare.');
+  }
+
+  // ── TRASCRIZIONE VIA HUGGING FACE WHISPER ─────────────────────
+
+  async function transcribeWithModel(modelId, fileBytes, token) {
+    const headers = { 'Content-Type': 'application/octet-stream' };
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+
+    // Aggiungi parametri lingua se non auto
+    let url = HF_API_BASE + modelId;
+    const lang = langSelect.value;
+    if (lang !== 'auto') {
+      // Passiamo la lingua come parametro JSON nel body (HF Inference API supporta
+      // sia raw binary che JSON; per whisper usiamo raw binary con query param)
+      url += '?language=' + lang;
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: fileBytes,
+      signal: abortController.signal,
+    });
+
+    if (response.status === 503) {
+      // Modello in loading — attende e riprova
+      const data = await response.json().catch(() => ({}));
+      const wait = (data.estimated_time || 20) * 1000;
+      progressLabel.textContent = `Modello in avvio, attendo ${Math.round(wait/1000)}s…`;
+      await sleep(Math.min(wait, 30000));
+      return null; // segnala retry
+    }
+
+    if (!response.ok) {
+      const errBody = await response.text();
+      throw new Error(`HTTP ${response.status}: ${errBody}`);
+    }
+
+    const result = await response.json();
+    // La risposta ha { text: "..." }
+    return result.text || result;
+  }
+
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  async function startTranscription() {
+    if (!currentFile) {
+      setStatus('error', '⚠ Nessun file caricato.');
+      return;
+    }
+
+    abortController = new AbortController();
+    setProcessingUI(true);
+    setStatus('processing', 'Lettura del file…');
+
+    try {
+      // Leggi il file come ArrayBuffer
+      progressLabel.textContent = 'Lettura file in corso…';
+      const fileBytes = await currentFile.arrayBuffer();
+
+      const token = hfToken.value.trim() || null;
+
+      // Prova prima con whisper-large-v3
+      let result = null;
+      let usedModel = HF_MODEL_PRIMARY;
+
+      progressLabel.textContent = 'Invio a Whisper AI (large-v3)…';
+      setStatus('processing', 'Elaborazione in corso con Whisper AI…');
+
+      // Retry loop (max 4 tentativi per gestire 503 model loading)
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          result = await transcribeWithModel(usedModel, fileBytes, token);
+          if (result !== null) break; // successo
+          // null = retry (503)
+        } catch (err) {
+          if (err.name === 'AbortError') throw err;
+          // Se large-v3 fallisce con altro errore, prova con base
+          if (usedModel === HF_MODEL_PRIMARY) {
+            usedModel = HF_MODEL_FALLBACK;
+            progressLabel.textContent = 'Retry con whisper-base (più veloce)…';
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      if (result === null) {
+        throw new Error('Il modello non è riuscito ad avviarsi. Riprova tra qualche secondo.');
+      }
+
+      // Mostra risultato
+      transcript.value = typeof result === 'string' ? result.trim() : JSON.stringify(result);
+      updateWordCount();
+      transcript.scrollTop = transcript.scrollHeight;
+      setStatus('success', '✅ Trascrizione completata con Whisper AI.');
+
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        setStatus('idle', 'Trascrizione annullata.');
+      } else {
+        console.error('Errore trascrizione:', err);
+        let msg = err.message || 'Errore sconosciuto';
+        // Messaggi user-friendly
+        if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
+          msg = 'Errore di rete. Controlla la connessione Internet.';
+        } else if (msg.includes('429')) {
+          msg = 'Troppe richieste. Inserisci un token HF gratuito per aumentare il limite.';
+        } else if (msg.includes('413') || msg.includes('payload')) {
+          msg = 'File troppo grande. Prova con un file più corto o comprimi l\'audio.';
+        }
+        setStatus('error', '⚠ ' + msg);
+      }
+    } finally {
+      setProcessingUI(false);
+      abortController = null;
+    }
+  }
+
+  function cancelTranscription() {
+    if (abortController) {
+      abortController.abort();
+    }
+  }
+
+  // ── PULSANTI ──────────────────────────────────────────────────
+  startBtn.addEventListener('click', startTranscription);
+  cancelBtn.addEventListener('click', cancelTranscription);
+
+  // Aggiornamento contatore parole durante modifica manuale
+  transcript.addEventListener('input', updateWordCount);
+
+  // ── COPIA ─────────────────────────────────────────────────────
+  copyBtn.addEventListener('click', async () => {
+    const text = transcript.value.trim();
+    if (!text) return;
+
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      transcript.select();
+      document.execCommand('copy');
+    }
+
+    copyConfirm.classList.add('visible');
+    copyBtn.disabled = true;
+    setTimeout(() => {
+      copyConfirm.classList.remove('visible');
+      copyBtn.disabled = false;
+    }, 2200);
+  });
+
+  // ── CANCELLA ─────────────────────────────────────────────────
+  clearBtn.addEventListener('click', () => {
+    if (transcript.value && !confirm('Cancellare tutto il testo trascritto?')) return;
+    transcript.value = '';
+    updateWordCount();
+  });
+
+  // ── INIT ──────────────────────────────────────────────────────
+  updateWordCount();
+</script>
+
+</body>
+</html>
